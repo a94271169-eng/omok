@@ -697,7 +697,7 @@
   $("result").addEventListener("keydown", (e) => { if (e.key === "Escape") hideResult(); });
 
   // ---------- 닉네임 금지어 검사 ----------
-  // 띄어쓰기, 기호, 숫자를 끼워 넣어 피해 가는 경우도 잡도록 글자를 정리한 뒤 검사한다.
+  // 띄어쓰기, 기호, 숫자, 영문자를 끼워 넣어 피해 가는 경우도 잡도록 글자를 정리한 뒤 검사한다.
   const BAD_KO = [
     // 욕설
     "시발","씨발","씨빨","시빨","씨바","씨팔","시팔","쓰발","쓰벌","씨벌","시벌","씌발","씹","좆","좃",
@@ -706,27 +706,50 @@
     "애미","애비","엠창","앰창","호로새","후레자식","후레아들","닥쳐","꺼져","엿먹","한남충","김치녀","틀딱","급식충","창년","창녀",
     "ㅅㅂ","ㅆㅂ","ㅂㅅ","ㅄ","ㅈㄹ","ㅈㄴ","ㅁㅊ","ㅅㄲ","ㄱㅅㄲ","ㅗ",
     // 성적인 표현
-    "섹스","쎅스","섹시","야동","자위","딸딸이","딸치","보지","자지","잠지","성교","성관계","강간","윤간",
-    "몸캠","노콘","질싸","질내","오르가즘","오랄","펠라","애무","젖꼭지","빠구리","떡치","떡방","야한","변태",
-    "음란","걸레","매춘","원조교제","조건만남","가슴만","엉덩이만"
+    "섹스","쎅스","섹시","야동","자위","딸딸이","딸치","성교","성관계","강간","윤간","몸캠","노콘","질싸","질내",
+    "오르가즘","오랄","펠라","애무","빠구리","떡치","떡방","야한","변태","음란","걸레","매춘","원조교제","조건만남",
+    "섹드립","발기","정액","콘돔","ㅅㅅ",
+    // 성기·신체 부위
+    "가슴","젖가슴","젖꼭지","젖탱이","유두","유방","찌찌","쭈쭈","꼬추","꼬튜","고추","자지","보지","잠지","쥬지",
+    "소중이","성기","생식기","음경","음낭","음부","고환","불알","부랄","붕알","거시기","클리토리스","엉덩이","궁둥이",
+    "궁디","엉밑","똥꼬","똥구멍","항문","사타구니","가랑이","허벅지","ㅂㅈ"
   ];
+  // 금지어가 들어 있지만 평범한 말이라 허용하는 단어
+  const ALLOW_KO = ["성기사","성기훈","고추장"];
   const BAD_EN_ANY = [
     "fuck","fuk","fck","fvck","shit","bitch","btch","asshole","bastard","pussy","cunt","porn","penis","vagina",
     "whore","slut","nigger","nigga","faggot","motherf","dildo","orgasm","horny","blowjob","handjob","boob","nude",
-    "hentai","milf","rape","sex"
+    "hentai","milf","rape","sex","breast","nipple","booty","testicle","crotch","vulva","clitoris"
   ];
-  const BAD_EN_WORD = ["sex","dick","cock","cum","anal","ass","tit","tits","wtf","stfu","xxx","fag","porno"];
+  const BAD_EN_WORD = ["dick","dicks","cock","cocks","cum","anal","anus","ass","tit","tits","butt","balls","clit",
+    "wtf","stfu","xxx","fag","porno"];
   function isBadName(raw) {
     const s = String(raw || "").normalize("NFC").toLowerCase();
-    const compact = s.replace(/[^0-9a-z\u3131-\u318e\uac00-\ud7a3]/g, "");
-    const noDigit = compact.replace(/[0-9]/g, "");
-    if (BAD_KO.some((w) => compact.includes(w) || noDigit.includes(w))) return true;
+    // 한글 채움 문자처럼 눈에 안 보이는 글자, 띄어쓰기, 기호는 모두 지우고 검사한다
+    let compact = s.replace(/[^0-9a-z가-힣ㄱ-ㅣ]/g, "");
+    for (const w of ALLOW_KO) compact = compact.split(w).join(" ");
+    const variants = [
+      compact,
+      compact.replace(/[0-9]/g, ""),          // 시1발 → 시발
+      compact.replace(/[0-9a-z]/g, "")        // 보x지 → 보지
+    ];
+    if (BAD_KO.some((w) => variants.some((v) => v.includes(w)))) return true;
     if (/[씨시쓰십]8|18(놈|년|새|아)/.test(compact)) return true;
-    const leet = s.replace(/[0]/g, "o").replace(/[@4]/g, "a").replace(/[1!|]/g, "i")
-                  .replace(/3/g, "e").replace(/[5$]/g, "s").replace(/7/g, "t");
+    const leet = s.normalize("NFKC").toLowerCase()
+      .replace(/[0]/g, "o").replace(/[@4]/g, "a").replace(/[1!|]/g, "i")
+      .replace(/3/g, "e").replace(/[5$]/g, "s").replace(/7/g, "t");
     const latin = leet.replace(/[^a-z]/g, "");
     if (BAD_EN_ANY.some((w) => latin.includes(w))) return true;
-    return leet.split(/[^a-z]+/).some((t) => BAD_EN_WORD.includes(t));
+    // 단어 단위 검사 + 한 글자씩 띄어 쓴 단어(d i c k)도 붙여서 검사
+    const tokens = leet.split(/[^a-z]+/).filter(Boolean);
+    const words = tokens.slice();
+    let run = "";
+    for (const t of tokens.concat([""])) {
+      if (t.length === 1) { run += t; continue; }
+      if (run.length > 1) words.push(run);
+      run = "";
+    }
+    return words.some((t) => BAD_EN_WORD.includes(t));
   }
 
   // ---------- 온라인 랭킹 (Supabase) ----------

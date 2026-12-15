@@ -797,6 +797,9 @@
   const savePlayer = () => { try { localStorage.setItem("omok-player", JSON.stringify(player)); } catch (e) {} };
   player.name = fullName();
   savePlayer();
+  // 랭킹표에는 자동 닉네임 형식(학반 + 자동 닉네임)만 그대로 보여 주고, 예전에 직접 정한 이름은 가린다
+  const NAME_OK = new RegExp("^([0-9]{1,5} )?(" + NICK_ADJ.join("|") + ")(" + NICK_NOUN.join("|") + ")$");
+  const shownName = (n) => (NAME_OK.test(String(n || "")) ? n : "이전 닉네임");
   const myId = player.id;
   let rankDocs = [], rankReady = false, syncing = Promise.resolve();
 
@@ -834,7 +837,7 @@
       if (d.id === myId) li.className = "me";
       const no = document.createElement("span"); no.className = "no"; no.textContent = rankOf(d.id);
       const nm = document.createElement("span"); nm.className = "nm";
-      nm.textContent = (isBadName(d.name) || isJamoSpelled(d.name) ? "가려진 닉네임" : (d.name || "이름 없는 기사")) + (d.id === myId ? " (나)" : "");
+      nm.textContent = shownName(d.name) + (d.id === myId ? " (나)" : "");
       const sc = document.createElement("span"); sc.className = "sc"; sc.textContent = nf(d.pts) + "점";
       li.append(no, nm, sc);
       return li;

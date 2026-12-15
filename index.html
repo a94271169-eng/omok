@@ -155,6 +155,8 @@
   .nick input[aria-invalid="true"] { border-color: var(--win); }
   .nick-msg { margin: -4px 0 10px; font-size: 13px; line-height: 1.45; color: var(--win); font-weight: 500; word-break: keep-all; }
   .nick-msg[hidden] { display: none; }
+  .me-line { margin: -2px 0 10px; font-size: 14px; color: var(--muted); }
+  .me-line b { color: var(--ink); font-weight: 600; margin-left: 4px; }
   .rank-note { margin: 0; font-size: 14px; color: var(--muted); }
 
   @media (max-width: 820px) {
@@ -260,8 +262,9 @@
 
     <section class="rank-box" aria-label="랭킹">
       <h2>랭킹</h2>
-      <label class="nick"><span>내 닉네임</span><input id="nick" maxlength="12" autocomplete="nickname" aria-describedby="nick-msg"></label>
+      <label class="nick"><span>학반</span><input id="hakban" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="숫자만, 예: 10203" autocomplete="off" aria-describedby="nick-msg"></label>
       <p class="nick-msg" id="nick-msg" role="alert" hidden></p>
+      <p class="me-line">내 닉네임 <b id="me-name"></b></p>
       <div id="rank"><p class="rank-note">랭킹을 불러오는 중…</p></div>
     </section>
 
@@ -752,6 +755,16 @@
     return words.some((t) => BAD_EN_WORD.includes(t));
   }
 
+  // 자음과 모음을 따로 떼어 쓴 닉네임(ㅂㅗㅈㅣ, ㄱ ㅏ ㅅ ㅡ ㅁ, 보ㅈㅣ 등)인지 검사
+  const JAMO_EXTRA = new RegExp("[" + String.fromCharCode(0x1100) + "-" + String.fromCharCode(0x11ff) +
+    String.fromCharCode(0xffa0) + "-" + String.fromCharCode(0xffdc) + "]");
+  function isJamoSpelled(raw) {
+    const s = String(raw || "").normalize("NFC");
+    if (JAMO_EXTRA.test(s)) return true;               // 옛한글·반각 자모로 떼어 쓴 경우
+    const ko = s.replace(/[^가-힣ㄱ-ㅣ]/g, "");         // 띄어쓰기, 기호, 숫자, 영문 무시
+    return /[ㄱ-ㅎ][ㅏ-ㅣ]/.test(ko);                   // 자음 바로 뒤에 모음이 따로 오면 떼어 쓴 것
+  }
+
   // ---------- 온라인 랭킹 (Supabase) ----------
   // 아래 두 값을 채우면 온라인 랭킹이 켜져요. 비워 두면 게임만 동작해요.
   const SUPABASE_URL = "https://hdkybudcuzvrzqcjafqq.supabase.co";      // 예: https://abcdefgh.supabase.co
@@ -770,10 +783,20 @@
     player = { id: uuid(), secret: uuid() + uuid(), name: "손님" + Math.floor(1000 + Math.random() * 9000) };
     try { localStorage.setItem("omok-player", JSON.stringify(player)); } catch (e) {}
   }
-  if (isBadName(player.name)) {
-    player.name = "손님" + Math.floor(1000 + Math.random() * 9000);
-    try { localStorage.setItem("omok-player", JSON.stringify(player)); } catch (e) {}
+  // 닉네임은 자동으로 정해 주고, 직접 입력하는 건 학반(숫자 최대 5자리)뿐이다
+  const NICK_ADJ = ["날쌘","용감한","든든한","똑똑한","재빠른","침착한","씩씩한","다정한","신중한","명랑한","힘센","대담한"];
+  const NICK_NOUN = ["흑돌","백돌","바둑알","고양이","호랑이","판다","여우","부엉이","펭귄","다람쥐","거북이","돌고래"];
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  if (!player.auto) {
+    player.nick = pick(NICK_ADJ) + pick(NICK_NOUN);
+    player.hakban = "";
+    player.auto = true;
   }
+  player.hakban = String(player.hakban || "").replace(/[^0-9]/g, "").slice(0, 5);
+  const fullName = () => (player.hakban ? player.hakban + " " : "") + player.nick;
+  const savePlayer = () => { try { localStorage.setItem("omok-player", JSON.stringify(player)); } catch (e) {} };
+  player.name = fullName();
+  savePlayer();
   const myId = player.id;
   let rankDocs = [], rankReady = false, syncing = Promise.resolve();
 
@@ -811,7 +834,7 @@
       if (d.id === myId) li.className = "me";
       const no = document.createElement("span"); no.className = "no"; no.textContent = rankOf(d.id);
       const nm = document.createElement("span"); nm.className = "nm";
-      nm.textContent = (isBadName(d.name) ? "가려진 닉네임" : (d.name || "이름 없는 기사")) + (d.id === myId ? " (나)" : "");
+      nm.textContent = (isBadName(d.name) || isJamoSpelled(d.name) ? "가려진 닉네임" : (d.name || "이름 없는 기사")) + (d.id === myId ? " (나)" : "");
       const sc = document.createElement("span"); sc.className = "sc"; sc.textContent = nf(d.pts) + "점";
       li.append(no, nm, sc);
       return li;
@@ -824,28 +847,31 @@
     box.replaceChildren(ol);
   }
 
-  const nick = $("nick");
-  nick.value = player.name;
+  const hakban = $("hakban");
   const nickMsg = $("nick-msg");
   function showNickMsg(text) {
     nickMsg.textContent = text;
     nickMsg.hidden = !text;
-    nick.setAttribute("aria-invalid", text ? "true" : "false");
+    hakban.setAttribute("aria-invalid", text ? "true" : "false");
   }
-  nick.addEventListener("input", () => { if (!nickMsg.hidden) showNickMsg(""); });
-  nick.addEventListener("change", () => {
-    const v = nick.value.trim().slice(0, 12);
-    if (!v) { nick.value = player.name; showNickMsg(""); return; }
-    if (isBadName(v)) {
-      showNickMsg("욕설이나 성적인 표현이 들어간 닉네임은 쓸 수 없어요. 다른 닉네임을 정해 주세요.");
-      nick.value = player.name;
-      nick.focus();
-      return;
+  function showMyName() { $("me-name").textContent = fullName(); }
+  hakban.value = player.hakban;
+  showMyName();
+  hakban.addEventListener("input", () => {
+    const clean = hakban.value.replace(/[^0-9]/g, "").slice(0, 5);
+    if (hakban.value !== clean) {
+      hakban.value = clean;
+      showNickMsg("학반은 숫자만, 최대 5자리까지 입력할 수 있어요.");
+    } else {
+      showNickMsg("");
     }
-    showNickMsg("");
-    player.name = v;
-    nick.value = v;
-    try { localStorage.setItem("omok-player", JSON.stringify(player)); } catch (e) {}
+  });
+  hakban.addEventListener("change", () => {
+    player.hakban = hakban.value.replace(/[^0-9]/g, "").slice(0, 5);
+    hakban.value = player.hakban;
+    player.name = fullName();
+    savePlayer();
+    showMyName();
     if (score.pts > 0 || score.me > 0 || score.ai > 0) syncScore();
   });
 
